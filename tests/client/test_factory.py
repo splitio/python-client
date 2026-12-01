@@ -796,6 +796,40 @@ class SplitFactoryTests(object):
         assert event.metadata is None
         factory.destroy()
 
+    def test_ready_does_not_wait_for_telemetry_config_post(self, mocker):
+        """Test that the telemetry config is posted in its own thread, and a failure is logged rather than raised."""
+        factory = SplitFactory.__new__(SplitFactory)
+        factory._sdk_internal_ready_flag = threading.Event()
+        factory._sdk_internal_ready_flag.set()
+        factory._sdk_ready_flag = threading.Event()
+        factory._internal_events_queue = mocker.Mock()
+        factory._telemetry_init_producer = mocker.Mock()
+        factory._ready_time = 0
+
+        release_post = threading.Event()
+        posted = threading.Event()
+
+        def synchronize_config():
+            release_post.wait(5)
+            posted.set()
+            raise Exception('post failed')
+        factory._telemetry_submitter = mocker.Mock()
+        factory._telemetry_submitter.synchronize_config.side_effect = synchronize_config
+        logger = mocker.patch('splitio.client.factory._LOGGER')
+
+        factory._update_status_when_ready()  # returns while the post is still blocked
+        assert factory._status == Status.READY
+        assert factory._sdk_ready_flag.is_set()
+        assert not posted.is_set()
+
+        release_post.set()
+        assert posted.wait(5)
+        for _ in range(50):
+            if logger.error.called:
+                break
+            time.sleep(0.1)
+        logger.error.assert_called_once_with("Failed to post Telemetry config")
+
     def test_uwsgi_forked_client_creation(self, mocker):
         """Test client with preforked initialization."""
         # No real network: the initial sync is stubbed (it would retry against sdk.split.io with backoff).

@@ -250,10 +250,17 @@ class SplitFactory(SplitFactoryBase):
         self._telemetry_init_producer.record_active_and_redundant_factories(
             active_factory_count, redundant_factory_count)
 
-        config_post_thread = threading.Thread(
-            target=self._telemetry_submitter.synchronize_config(), name="PostConfigData")
-        config_post_thread.setDaemon(True)
+        config_post_thread = threading.Thread(target=self._post_telemetry_config,
+                                              name="PostConfigData", daemon=True)
         config_post_thread.start()
+
+    def _post_telemetry_config(self):
+        """Post the telemetry config, logging a failure instead of raising it."""
+        try:
+            self._telemetry_submitter.synchronize_config()
+        except Exception as e:
+            _LOGGER.error("Failed to post Telemetry config")
+            _LOGGER.debug(str(e))
 
     def client(self):
         """
