@@ -1,7 +1,6 @@
 """Split model tests module."""
 
 from splitio.models import token
-from splitio.models.grammar.condition import Condition
 
 
 class TokenTests(object):
@@ -11,11 +10,11 @@ class TokenTests(object):
     def test_from_raw_false(self):
         """Test token model parsing."""
         parsed = token.from_raw(self.raw_false)
-        assert parsed.push_enabled == False
-        assert parsed.iat == None
-        assert parsed.channels == None
-        assert parsed.exp == None
-        assert parsed.token == None
+        assert parsed.push_enabled is False
+        assert parsed.iat is None
+        assert parsed.channels is None
+        assert parsed.exp is None
+        assert parsed.token is None
 
     raw_empty = {
         'pushEnabled': True,
@@ -25,11 +24,11 @@ class TokenTests(object):
     def test_from_raw_empty(self):
         """Test token model parsing."""
         parsed = token.from_raw(self.raw_empty)
-        assert parsed.push_enabled == False
-        assert parsed.iat == None
-        assert parsed.channels == None
-        assert parsed.exp == None
-        assert parsed.token == None
+        assert parsed.push_enabled is False
+        assert parsed.iat is None
+        assert parsed.channels is None
+        assert parsed.exp is None
+        assert parsed.token is None
 
     raw_ok = {
         'pushEnabled': True,
@@ -40,10 +39,19 @@ class TokenTests(object):
         """Test token model parsing."""
         parsed = token.from_raw(self.raw_ok)
         assert isinstance(parsed, token.Token)
-        assert parsed.push_enabled == True
+        assert parsed.push_enabled is True
         assert parsed.iat == 1602084527
         assert parsed.exp == 1602088127
         assert parsed.channels['NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_segments'] == ['subscribe']
         assert parsed.channels['NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_splits'] == ['subscribe']
         assert parsed.channels['control_pri'] == ['subscribe', 'channel-metadata:publishers']
         assert parsed.channels['control_sec'] == ['subscribe', 'channel-metadata:publishers']
+
+    def test_from_raw_invalid_token(self):
+        """Test a token that cannot be decoded raises, so that the caller retries."""
+        for raw_token in ['not-a-valid-jwt', 'not.a-jwt', 'a.%s.c' % 'eyJleHAiOjF9']:  # last: missing claims
+            try:
+                token.from_raw({'pushEnabled': True, 'token': raw_token})
+                assert False, 'ValueError expected for %s' % raw_token
+            except ValueError:
+                pass

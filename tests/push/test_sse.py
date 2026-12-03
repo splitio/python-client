@@ -3,21 +3,23 @@
 import time
 import threading
 import pytest
-from contextlib import suppress
 
 from splitio.push.sse import SSEClient, SSEEvent, SSEClientAsync
 from splitio.optional.loaders import asyncio
 from tests.helpers.mockserver import SSEMockServer
 
+
 class SSEClientTests(object):
     """SSEClient test cases."""
 
-    def test_sse_client_disconnects(self):
-        """Test correct initialization. Client ends the connection."""
-        server = SSEMockServer()
+    @pytest.mark.parametrize('chunked', [True, False])
+    def test_sse_client_disconnects(self, chunked):
+        """Test correct initialization. Client ends the connection, chunked or close-delimited."""
+        server = SSEMockServer(chunked=chunked)
         server.start()
 
         events = []
+
         def callback(event):
             """Callback."""
             events.append(event)
@@ -42,6 +44,7 @@ class SSEClientTests(object):
         time.sleep(1)
 
         assert events == [
+            SSEEvent(None, None, None, None),  # connection open
             SSEEvent('1', None, None, None),
             SSEEvent('2', 'message', None, 'abc'),
             SSEEvent('3', 'message', None, 'def'),
@@ -58,6 +61,7 @@ class SSEClientTests(object):
         server.start()
 
         events = []
+
         def callback(event):
             """Callback."""
             events.append(event)
@@ -81,6 +85,7 @@ class SSEClientTests(object):
         time.sleep(1)
 
         assert events == [
+            SSEEvent(None, None, None, None),  # connection open
             SSEEvent('1', None, None, None),
             SSEEvent('2', 'message', None, 'abc'),
             SSEEvent('3', 'message', None, 'def'),
@@ -95,6 +100,7 @@ class SSEClientTests(object):
         server.start()
 
         events = []
+
         def callback(event):
             """Callback."""
             events.append(event)
@@ -118,6 +124,7 @@ class SSEClientTests(object):
         time.sleep(1)
 
         assert events == [
+            SSEEvent(None, None, None, None),  # connection open
             SSEEvent('1', None, None, None),
             SSEEvent('2', 'message', None, 'abc'),
             SSEEvent('3', 'message', None, 'def'),
@@ -404,8 +411,17 @@ class SSEClientTests(object):
         assert captured['port'] == 9999
         assert captured['tunneled'] is False
 
+
 class SSEClientAsyncTests(object):
     """SSEClient test cases."""
+
+    @pytest.mark.asyncio
+    async def test_no_hidden_retry(self):
+        """Test aiohttp doesn't re-send the request on a dropped connection: SDK backoff retries it."""
+        client = SSEClientAsync()
+        if hasattr(client._sess, '_retry_connection'):
+            assert client._sess._retry_connection is False
+        await client.close_session()
 
     @pytest.mark.asyncio
     async def test_sse_client_disconnects(self):
@@ -420,6 +436,8 @@ class SSEClientAsyncTests(object):
         server.publish({'id': '3', 'event': 'message', 'data': 'def'})
         server.publish({'id': '4', 'event': 'message', 'data': 'ghi'})
 
+        open_event = await sse_events_loop.__anext__()
+        assert open_event == SSEEvent(None, None, None, None)
         event1 = await sse_events_loop.__anext__()
         event2 = await sse_events_loop.__anext__()
         event3 = await sse_events_loop.__anext__()
@@ -428,14 +446,15 @@ class SSEClientAsyncTests(object):
         # Since generators are meant to be iterated, we need to consume them all until StopIteration occurs
         # to do this, connection must be closed in another coroutine, while the current one is still consuming events.
         shutdown_task = asyncio.get_running_loop().create_task(client.shutdown())
-        with pytest.raises(StopAsyncIteration): await sse_events_loop.__anext__()
+        with pytest.raises(StopAsyncIteration):
+            await sse_events_loop.__anext__()
         await shutdown_task
 
         assert event1 == SSEEvent('1', None, None, None)
         assert event2 == SSEEvent('2', 'message', None, 'abc')
         assert event3 == SSEEvent('3', 'message', None, 'def')
         assert event4 == SSEEvent('4', 'message', None, 'ghi')
-        assert client._response == None
+        assert client._response is None
 
         server.publish(server.GRACEFUL_REQUEST_END)
         server.stop()
@@ -453,6 +472,8 @@ class SSEClientAsyncTests(object):
         server.publish({'id': '3', 'event': 'message', 'data': 'def'})
         server.publish({'id': '4', 'event': 'message', 'data': 'ghi'})
 
+        open_event = await sse_events_loop.__anext__()
+        assert open_event == SSEEvent(None, None, None, None)
         event1 = await sse_events_loop.__anext__()
         event2 = await sse_events_loop.__anext__()
         event3 = await sse_events_loop.__anext__()
@@ -461,19 +482,19 @@ class SSEClientAsyncTests(object):
         server.publish(server.GRACEFUL_REQUEST_END)
 
         # after the connection ends, any subsequent read sohould fail and iteration should stop
-        with pytest.raises(StopAsyncIteration): await sse_events_loop.__anext__()
+        with pytest.raises(StopAsyncIteration):
+            await sse_events_loop.__anext__()
 
         assert event1 == SSEEvent('1', None, None, None)
         assert event2 == SSEEvent('2', 'message', None, 'abc')
         assert event3 == SSEEvent('3', 'message', None, 'def')
         assert event4 == SSEEvent('4', 'message', None, 'ghi')
-        assert client._response == None
+        assert client._response is None
 
-        await client._done.wait() # to ensure `start()` has finished
+        await client._done.wait()  # to ensure `start()` has finished
         assert client._response is None
 
 #        server.stop()
-
 
     @pytest.mark.asyncio
     async def test_sse_server_disconnects_abruptly(self):
@@ -488,13 +509,16 @@ class SSEClientAsyncTests(object):
         server.publish({'id': '3', 'event': 'message', 'data': 'def'})
         server.publish({'id': '4', 'event': 'message', 'data': 'ghi'})
 
+        open_event = await sse_events_loop.__anext__()
+        assert open_event == SSEEvent(None, None, None, None)
         event1 = await sse_events_loop.__anext__()
         event2 = await sse_events_loop.__anext__()
         event3 = await sse_events_loop.__anext__()
         event4 = await sse_events_loop.__anext__()
 
         server.publish(server.VIOLENT_REQUEST_END)
-        with pytest.raises(StopAsyncIteration): await sse_events_loop.__anext__()
+        with pytest.raises(StopAsyncIteration):
+            await sse_events_loop.__anext__()
 
         server.stop()
 
@@ -503,5 +527,5 @@ class SSEClientAsyncTests(object):
         assert event3 == SSEEvent('3', 'message', None, 'def')
         assert event4 == SSEEvent('4', 'message', None, 'ghi')
 
-        await client._done.wait() # to ensure `start()` has finished
+        await client._done.wait()  # to ensure `start()` has finished
         assert client._response is None

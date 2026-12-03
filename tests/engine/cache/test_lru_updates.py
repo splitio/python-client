@@ -22,8 +22,10 @@ class LruUpdateTests(object):
 
     def test_observer_reports_immediately_previous_time(self):
         observer = Observer(2)
+
         def impression(timestamp):
             return Impression('key', 'flag', 'on', 'rule', 1, None, timestamp, None, None)
+
         assert observer.test_and_set(impression(100)).previous_time is None
         assert observer.test_and_set(impression(200)).previous_time == 100
         assert observer.test_and_set(impression(300)).previous_time == 200
@@ -32,8 +34,10 @@ class LruUpdateTests(object):
         from splitio.engine.impressions.strategies import StrategyOptimizedMode
         mocker.patch('splitio.engine.impressions.strategies.utctime_ms', return_value=3600200)
         strategy = StrategyOptimizedMode()
+
         def impression(timestamp):
             return Impression('key', 'flag', 'on', 'rule', 1, None, timestamp, None, None)
+
         stored, _, _, _ = strategy.process_impressions([(impression(1000), None)])
         assert len(stored) == 1
         stored, _, _, _ = strategy.process_impressions([(impression(3600100), None)])
