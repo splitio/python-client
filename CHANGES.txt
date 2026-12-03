@@ -1,3 +1,6 @@
+Unreleased
+- Fix cached impression timestamps so repeated evaluations use the immediately previous timestamp.
+
 10.7.2 (Nov 11, 2026)
 - Updated flake8 linter configuration in setup.cfg and fixed all its issues in the SDK and its tests, removing stale pylint directives.
 
