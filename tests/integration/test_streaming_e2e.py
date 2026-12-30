@@ -219,7 +219,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -434,7 +434,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -613,7 +613,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -807,7 +807,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1035,7 +1035,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1065,7 +1065,7 @@ class StreamingIntegrationTests(object):
         # Auth after connection breaks
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected again
@@ -1269,7 +1269,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1293,7 +1293,7 @@ class StreamingIntegrationTests(object):
         # Auth again
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after push is up
@@ -1551,7 +1551,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1760,7 +1760,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1939,7 +1939,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -2134,7 +2134,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -2355,7 +2355,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -2385,7 +2385,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth after connection breaks
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected again
@@ -2586,7 +2586,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -2610,7 +2610,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth again
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after push is up

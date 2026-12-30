@@ -44,10 +44,10 @@ class CapabilitiesTests(object):
     """Server-side capability sets (backend spec sec. 9.4)."""
 
     def test_without_large_segments(self):
-        assert auth.server_side_capabilities(False) == ['sdk', 'flags-ss']
+        assert auth.server_side_capabilities(False) == ['flags-ss']
 
     def test_with_large_segments(self):
-        assert auth.server_side_capabilities(True) == ['sdk', 'flags-ss', 'large-segments']
+        assert auth.server_side_capabilities(True) == ['flags-ss', 'large-segments']
 
 
 class AuthAPITests(object):
@@ -67,7 +67,7 @@ class AuthAPITests(object):
 
         call_made = httpclient.get.mock_calls[0]
         assert call_made[1] == ('auth', 'v3/auth', 'some_api_key')
-        assert call_made[2]['query'] == {'s': '1.3', 'capabilities': 'sdk,flags-ss'}
+        assert call_made[2]['query'] == {'s': '1.3', 'capabilities': 'flags-ss'}
         assert call_made[2]['extra_headers'] == HEADERS
 
         httpclient.reset_mock()
@@ -80,7 +80,7 @@ class AuthAPITests(object):
         httpclient.get.return_value = client.HttpResponse(200, PAYLOAD, {})
         auth_api = auth.AuthAPI(httpclient, 'k', _metadata(), _producer(), auth.server_side_capabilities(True))
         auth_api.authenticate()
-        assert httpclient.get.mock_calls[0][2]['query'] == {'s': '1.3', 'capabilities': 'sdk,flags-ss,large-segments'}
+        assert httpclient.get.mock_calls[0][2]['query'] == {'s': '1.3', 'capabilities': 'flags-ss,large-segments'}
 
     def test_rejection_is_recorded_and_raised(self, mocker):
         httpclient = mocker.Mock(spec=client.HttpClient)
@@ -114,7 +114,7 @@ class AuthAPITests(object):
         httpclient = mocker.Mock(spec=client.HttpClient)
         httpclient.get.return_value = client.HttpResponse(200, PAYLOAD, {})
         auth.AuthAPI(httpclient, 'k', _metadata(), _producer(), []).authenticate()
-        assert httpclient.get.mock_calls[0][2]['query']['capabilities'] == 'sdk,flags-ss'
+        assert httpclient.get.mock_calls[0][2]['query']['capabilities'] == 'flags-ss'
 
 
 class AuthAPIAsyncTests(object):
@@ -140,7 +140,7 @@ class AuthAPIAsyncTests(object):
         assert response.token == TOKEN
         assert response.channels == CHANNELS
         assert calls == [('auth', 'v3/auth', 'some_api_key', HEADERS,
-                          {'s': '1.3', 'capabilities': 'sdk,flags-ss,large-segments'})]
+                          {'s': '1.3', 'capabilities': 'flags-ss,large-segments'})]
 
         async def raise_exception(*args, **kwargs):
             raise client.HttpClientException('some_message')

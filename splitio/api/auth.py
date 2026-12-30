@@ -15,14 +15,13 @@ _LOGGER = logging.getLogger(__name__)
 
 
 # ``v3/auth`` capabilities requested by a server-side SDK (backend spec sec. 9.4).
-CAPABILITY_SDK = 'sdk'  # sets the feature-flags claim sdk-api requires on JWT-authenticated endpoints (v2 RFD)
-CAPABILITY_FLAGS_SS = 'flags-ss'  # control, env-scoped control, ``_rules`` and ``_segments`` channels
+CAPABILITY_FLAGS_SS = 'flags-ss'  # also sets the feature-flags claim sdk-api requires on JWT-authenticated endpoints (v2 RFD); control, env-scoped control, ``_rules`` and ``_segments`` channels
 CAPABILITY_LARGE_SEGMENTS = 'large-segments'  # ``_ls`` channel; only effective together with ``flags-ss``
 
 
 def server_side_capabilities(large_segments):
     """Capabilities a server-side SDK sends to ``v3/auth``; ``large-segments`` only when large segments are on."""
-    capabilities = [CAPABILITY_SDK, CAPABILITY_FLAGS_SS]
+    capabilities = [CAPABILITY_FLAGS_SS]
     if large_segments:
         capabilities.append(CAPABILITY_LARGE_SEGMENTS)
     return capabilities
