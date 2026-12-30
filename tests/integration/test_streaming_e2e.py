@@ -4,6 +4,7 @@
 import threading
 import time
 import json
+from urllib.parse import unquote
 import base64
 import pytest
 
@@ -59,7 +60,7 @@ class StreamingIntegrationTests(object):
     def test_happiness(self):
         """Test initialization & splits/segment updates."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -218,7 +219,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -281,7 +282,7 @@ class StreamingIntegrationTests(object):
     def test_occupancy_flicker(self):
         """Test that changes in occupancy switch between polling & streaming properly."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -433,7 +434,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -501,7 +502,7 @@ class StreamingIntegrationTests(object):
     def test_start_without_occupancy(self):
         """Test an SDK starting with occupancy on 0 and switching to streamin afterwards."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -612,7 +613,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -650,7 +651,7 @@ class StreamingIntegrationTests(object):
     def test_streaming_status_changes(self):
         """Test changes between streaming enabled, paused and disabled."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -806,7 +807,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -874,7 +875,7 @@ class StreamingIntegrationTests(object):
     def test_server_closes_connection(self):
         """Test that if the server closes the connection, the whole flow is retried with BO."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -1034,7 +1035,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1064,7 +1065,7 @@ class StreamingIntegrationTests(object):
         # Auth after connection breaks
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected again
@@ -1096,7 +1097,7 @@ class StreamingIntegrationTests(object):
     def test_ably_errors_handling(self):
         """Test incoming ably errors and validate its handling."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -1268,7 +1269,7 @@ class StreamingIntegrationTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1292,7 +1293,7 @@ class StreamingIntegrationTests(object):
         # Auth again
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after push is up
@@ -1330,7 +1331,7 @@ class StreamingIntegrationTests(object):
     def test_change_number(mocker):
         # test if changeNumber is missing
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -1409,7 +1410,7 @@ class StreamingIntegrationAsyncTests(object):
     async def test_happiness(self):
         """Test initialization & splits/segment updates."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -1550,7 +1551,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1609,7 +1610,7 @@ class StreamingIntegrationAsyncTests(object):
     async def test_occupancy_flicker(self):
         """Test that changes in occupancy switch between polling & streaming properly."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -1759,7 +1760,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1826,7 +1827,7 @@ class StreamingIntegrationAsyncTests(object):
     async def test_start_without_occupancy(self):
         """Test an SDK starting with occupancy on 0 and switching to streamin afterwards."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -1938,7 +1939,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -1975,7 +1976,7 @@ class StreamingIntegrationAsyncTests(object):
     async def test_streaming_status_changes(self):
         """Test changes between streaming enabled, paused and disabled."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -2133,7 +2134,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -2200,7 +2201,7 @@ class StreamingIntegrationAsyncTests(object):
     async def test_server_closes_connection(self):
         """Test that if the server closes the connection, the whole flow is retried with BO."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -2354,7 +2355,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -2384,7 +2385,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth after connection breaks
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected again
@@ -2415,7 +2416,7 @@ class StreamingIntegrationAsyncTests(object):
     async def test_ably_errors_handling(self):
         """Test incoming ably errors and validate its handling."""
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'
@@ -2585,7 +2586,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after streaming connected
@@ -2609,7 +2610,7 @@ class StreamingIntegrationAsyncTests(object):
         # Auth again
         req = split_backend_requests.get()
         assert req.method == 'GET'
-        assert req.path == '/api/v2/auth?s=1.3'
+        assert unquote(req.path) == '/api/v3/auth?s=1.3&capabilities=sdk,flags-ss'
         assert req.headers['authorization'] == 'Bearer some_apikey'
 
         # SyncAll after push is up
@@ -2646,7 +2647,7 @@ class StreamingIntegrationAsyncTests(object):
     async def test_change_number(mocker):
         # test if changeNumber is missing
         auth_server_response = {
-            'pushEnabled': True,
+            'config': {'streaming': {'enabled': True, 'delay': 0}},
             'token': ('eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.'
                       'eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk1UWXlNVGN4T1RRNE13PT1fTWpBNE16Y3pO'
                       'RFUxTWc9PV9zZWdtZW50c1wiOltcInN1YnNjcmliZVwiXSxcIk1UWXlNVGN4T1RRNE13P'

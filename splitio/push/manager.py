@@ -3,11 +3,13 @@ import logging
 from threading import Timer, Event
 import abc
 import sys
+import time
 
 from splitio.optional.loaders import asyncio
 from splitio.api import APIException
 from splitio.util.time import get_current_epoch_time_ms
 from splitio.push import AuthException
+from splitio.auth.core import AuthError
 from splitio.push.splitsse import SplitSSEClient, SplitSSEClientAsync
 from splitio.push.sse import SSE_EVENT_ERROR
 from splitio.push.parser import parse_incoming_event, EventParsingException, EventType, \
@@ -38,19 +40,20 @@ class PushManagerBase(object, metaclass=abc.ABCMeta):
     def stop(self, blocking=False):
         """Stop the current ongoing connection."""
 
-    def _get_time_period(self, token):
-        return (token.exp - token.iat) - _TOKEN_REFRESH_GRACE_PERIOD
+    def _time_until_refresh(self, token):
+        """The shared source may hand out a token issued a while ago: count from its expiry, not from its length."""
+        return max(0, token.exp - time.time() - _TOKEN_REFRESH_GRACE_PERIOD)
 
 
 class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attributes
     """Push notifications susbsytem manager."""
 
-    def __init__(self, auth_api, synchronizer, feedback_loop, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy_url=None):
+    def __init__(self, token_source, synchronizer, feedback_loop, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy_url=None):
         """
         Class constructor.
 
-        :param auth_api: sdk-auth-service api client
-        :type auth_api: splitio.api.auth.AuthAPI
+        :param token_source: shared v3/auth token source
+        :type token_source: splitio.auth.source.TokenSource
 
         :param synchronizer: split data synchronizer facade
         :type synchronizer: splitio.sync.synchronizer.Synchronizer
@@ -73,7 +76,9 @@ class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attribut
         :param proxy_url: proxy url.
         :type proxy_url: str
         """
-        self._auth_api = auth_api
+        self._token_source = token_source
+        self._grant = None
+        token_source.on_refresh(lambda grant: self._telemetry_runtime_producer.record_token_refreshes())
         self._feedback_loop = feedback_loop
         self._processor = MessageProcessor(synchronizer, telemetry_runtime_producer)
         self._status_tracker = PushStatusTracker(telemetry_runtime_producer)
@@ -155,7 +160,7 @@ class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attribut
         try:
             parsed = parse_incoming_event(event)
         except EventParsingException:
-            _LOGGER.error('error parsing event of type %s', event.event_type)
+            _LOGGER.error('error parsing event of type %s', event.event)
             _LOGGER.debug(str(event), exc_info=True)
             return
 
@@ -189,8 +194,8 @@ class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attribut
     def _trigger_connection_flow(self):
         """Authenticate and start a connection."""
         try:
-            token = self._auth_api.authenticate()
-        except APIException:
+            token = self._authenticate()
+        except (APIException, AuthError):
             _LOGGER.error('error performing sse auth request.')
             _LOGGER.debug('stack trace: ', exc_info=True)
             self._feedback_loop.put(Status.PUSH_RETRYABLE_ERROR)
@@ -209,7 +214,6 @@ class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attribut
         if token is None or not token.push_enabled:
             self._feedback_loop.put(Status.PUSH_NONRETRYABLE_ERROR)
             return
-        self._telemetry_runtime_producer.record_token_refreshes()
         _LOGGER.debug("auth token fetched. connecting to streaming.")
         self._status_tracker.reset()
         try:
@@ -231,6 +235,15 @@ class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attribut
             self._running = True
             self._telemetry_runtime_producer.record_streaming_event((StreamingEventTypes.CONNECTION_ESTABLISHED, 0,  get_current_epoch_time_ms()))
 
+    def _authenticate(self):
+        """The token for a new connection: the source's current grant the first time, afterwards a grant newer than
+        the one used before (the source only calls the auth service if nobody else has renewed it meanwhile)."""
+        if self._grant is None:
+            self._grant = self._token_source.current()
+        else:
+            self._grant = self._token_source.refresh(self._grant)
+        return self._grant.response
+
     def _setup_next_token_refresh(self, token):
         """
         Schedule next token refresh.
@@ -240,7 +253,7 @@ class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attribut
         """
         if self._next_refresh is not None:
             self._next_refresh.cancel()
-        self._next_refresh = Timer(self._get_time_period(token), self._token_refresh)
+        self._next_refresh = Timer(self._time_until_refresh(token), self._token_refresh)
         self._next_refresh.setName('TokenRefresh')
         self._next_refresh.start()
         self._telemetry_runtime_producer.record_streaming_event((StreamingEventTypes.TOKEN_REFRESH, 1000 * token.exp,  get_current_epoch_time_ms()))
@@ -326,12 +339,12 @@ class PushManager(PushManagerBase):  # pylint:disable=too-many-instance-attribut
 class PushManagerAsync(PushManagerBase):  # pylint:disable=too-many-instance-attributes
     """Push notifications susbsytem manager."""
 
-    def __init__(self, auth_api, synchronizer, feedback_loop, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy=None):
+    def __init__(self, token_source, synchronizer, feedback_loop, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy=None):
         """
         Class constructor.
 
-        :param auth_api: sdk-auth-service api client
-        :type auth_api: splitio.api.auth.AuthAPI
+        :param token_source: shared v3/auth token source (awaitable view)
+        :type token_source: splitio.auth.async_view.TokenSourceAsync
 
         :param synchronizer: split data synchronizer facade
         :type synchronizer: splitio.sync.synchronizer.Synchronizer
@@ -351,7 +364,9 @@ class PushManagerAsync(PushManagerBase):  # pylint:disable=too-many-instance-att
         :param client_key: client key.
         :type client_key: str
         """
-        self._auth_api = auth_api
+        self._token_source = token_source
+        self._grant = None
+        token_source.on_refresh(lambda grant: self._telemetry_runtime_producer.record_token_refreshes())
         self._feedback_loop = feedback_loop
         self._processor = MessageProcessorAsync(synchronizer, telemetry_runtime_producer)
         self._status_tracker = PushStatusTrackerAsync(telemetry_runtime_producer)
@@ -445,8 +460,8 @@ class PushManagerAsync(PushManagerBase):  # pylint:disable=too-many-instance-att
         :param current_token: token (parsed) JWT
         :type current_token: splitio.models.token.Token
         """
-        _LOGGER.debug("Next token refresh in " + str(self._get_time_period(current_token)) + " seconds")
-        await asyncio.sleep(self._get_time_period(current_token))
+        _LOGGER.debug("Next token refresh in " + str(self._time_until_refresh(current_token)) + " seconds")
+        await asyncio.sleep(self._time_until_refresh(current_token))
         # This task is self._token_task. Detach it before closing the current connection,
         # otherwise the connection task's cleanup cancels it and the new connection is never
         # started, leaving the SDK without streaming and without polling.
@@ -467,11 +482,19 @@ class PushManagerAsync(PushManagerBase):  # pylint:disable=too-many-instance-att
             _LOGGER.debug('stack trace: ', exc_info=True)
             await self._feedback_loop.put(Status.PUSH_RETRYABLE_ERROR)
 
+    async def _authenticate(self):
+        """See PushManager._authenticate."""
+        if self._grant is None:
+            self._grant = await self._token_source.current()
+        else:
+            self._grant = await self._token_source.refresh(self._grant)
+        return self._grant.response
+
     async def _get_auth_token(self):
         """Get new auth token"""
         try:
-            token = await self._auth_api.authenticate()
-        except APIException as e:
+            token = await self._authenticate()
+        except (APIException, AuthError) as e:
             _LOGGER.error('error performing sse auth request.')
             _LOGGER.debug('stack trace: ', exc_info=True)
             await self._feedback_loop.put(Status.PUSH_RETRYABLE_ERROR)
@@ -481,7 +504,6 @@ class PushManagerAsync(PushManagerBase):  # pylint:disable=too-many-instance-att
             await self._feedback_loop.put(Status.PUSH_NONRETRYABLE_ERROR)
             raise AuthException("Push is not enabled")
 
-        await self._telemetry_runtime_producer.record_token_refreshes()
         await self._telemetry_runtime_producer.record_streaming_event((StreamingEventTypes.TOKEN_REFRESH, 1000 * token.exp,  get_current_epoch_time_ms()))
         _LOGGER.debug("auth token fetched. connecting to streaming.")
         return token

@@ -19,7 +19,7 @@ class Manager(object):  # pylint:disable=too-many-instance-attributes
 
     _CENTINEL_EVENT = object()
 
-    def __init__(self, ready_flag, synchronizer, auth_api, streaming_enabled, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy_url=None):  # pylint:disable=too-many-arguments
+    def __init__(self, ready_flag, synchronizer, token_source, streaming_enabled, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy_url=None):  # pylint:disable=too-many-arguments
         """
         Construct Manager.
 
@@ -29,8 +29,8 @@ class Manager(object):  # pylint:disable=too-many-instance-attributes
         :param split_synchronizers: synchronizers for performing start/stop logic
         :type split_synchronizers: splitio.sync.synchronizer.Synchronizer
 
-        :param auth_api: Authentication api client
-        :type auth_api: splitio.api.auth.AuthAPI
+        :param token_source: shared v3/auth token source (None when streaming is not used)
+        :type token_source: splitio.auth.source.TokenSource
 
         :param sdk_metadata: SDK version & machine name & IP.
         :type sdk_metadata: splitio.client.util.SdkMetadata
@@ -56,7 +56,7 @@ class Manager(object):  # pylint:disable=too-many-instance-attributes
             self._stop_event = Event()  # interrupts the backoff between streaming retries
             self._backoff = Backoff()
             self._queue = Queue()
-            self._push = PushManager(auth_api, synchronizer, self._queue, sdk_metadata, telemetry_runtime_producer, sse_url, client_key, proxy_url)
+            self._push = PushManager(token_source, synchronizer, self._queue, sdk_metadata, telemetry_runtime_producer, sse_url, client_key, proxy_url)
             self._push_status_handler = Thread(target=self._streaming_feedback_handler,
                                                name='PushStatusHandler', daemon=True)
 
@@ -173,15 +173,15 @@ class ManagerAsync(object):  # pylint:disable=too-many-instance-attributes
 
     _CENTINEL_EVENT = object()
 
-    def __init__(self, synchronizer, auth_api, streaming_enabled, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy=None):  # pylint:disable=too-many-arguments
+    def __init__(self, synchronizer, token_source, streaming_enabled, sdk_metadata, telemetry_runtime_producer, sse_url=None, client_key=None, proxy=None):  # pylint:disable=too-many-arguments
         """
         Construct Manager.
 
         :param split_synchronizers: synchronizers for performing start/stop logic
         :type split_synchronizers: splitio.sync.synchronizer.Synchronizer
 
-        :param auth_api: Authentication api client
-        :type auth_api: splitio.api.auth.AuthAPI
+        :param token_source: shared v3/auth token source (None when streaming is not used)
+        :type token_source: splitio.auth.source.TokenSource
 
         :param sdk_metadata: SDK version & machine name & IP.
         :type sdk_metadata: splitio.client.util.SdkMetadata
@@ -202,7 +202,7 @@ class ManagerAsync(object):  # pylint:disable=too-many-instance-attributes
             self._push_status_handler_active = True
             self._backoff = Backoff()
             self._queue = asyncio.Queue()
-            self._push = PushManagerAsync(auth_api, synchronizer, self._queue, sdk_metadata, telemetry_runtime_producer, sse_url, client_key, proxy=proxy)
+            self._push = PushManagerAsync(token_source, synchronizer, self._queue, sdk_metadata, telemetry_runtime_producer, sse_url, client_key, proxy=proxy)
         self._stopped = False
 
     async def start(self, max_retry_attempts=_SYNC_ALL_NO_RETRIES):

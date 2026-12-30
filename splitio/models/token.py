@@ -7,7 +7,7 @@ import json
 class Token(object):
     """Token object class."""
 
-    def __init__(self, push_enabled, token, channels, exp, iat):
+    def __init__(self, push_enabled, token, channels, exp, iat, env_id=None):
         """
         Class constructor.
 
@@ -25,7 +25,11 @@ class Token(object):
 
         :param iat: iat parsed from token.
         :type iat: int
+
+        :param env_id: environment id (``x-fme-envId`` claim).
+        :type env_id: str
         """
+        self._env_id = env_id
         self._push_enabled = push_enabled
         self._token = token
         self._channels = channels
@@ -53,37 +57,51 @@ class Token(object):
         return self._exp
 
     @property
+    def env_id(self):
+        """Return the environment id the token belongs to"""
+        return self._env_id
+
+    @property
     def iat(self):
         """Return iat"""
         return self._iat
 
 
-def from_raw(raw_token):
-    """
-    Parse a new token from a raw token response.
+def _decode_claims(jwt):
+    """Decode a JWT payload (base64url). The signature is not verified: the SDK only reads its claims."""
+    parts = jwt.strip().split('.')
+    if len(parts) < 2:
+        raise ValueError('malformed JWT')
+    payload = parts[1]
+    try:
+        return json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4)))
+    except (TypeError, ValueError) as exc:  # binascii.Error and JSONDecodeError are ValueErrors
+        raise ValueError('malformed JWT payload') from exc
 
-    :param raw_token: Token parsed from auth response.
+
+def from_raw_v3(raw_token):
+    """
+    Parse a ``v3/auth`` response: ``{"token": <jwt>, "config": {"streaming": {"enabled": bool, "delay": int}}}``.
+
+    The JWT and its expiry are kept even when streaming is disabled: they are also the Bearer credential for
+    the large segments endpoints. Streaming counts as enabled only when the backend enables it and the token
+    grants channels (``x-ably-capability``).
+
+    :param raw_token: decoded ``v3/auth`` response body.
     :type raw_token: dict
+
+    :raises ValueError: when the body has no JWT, or the JWT is malformed.
 
     :return: New token model object
     :rtype: splitio.models.token.Token
     """
-    if not 'pushEnabled' in raw_token or not 'token' in raw_token:
-        return Token(False, None, None, None, None)
+    if not isinstance(raw_token, dict) or not raw_token.get('token'):
+        raise ValueError('auth response has no token')
 
-    token = raw_token['token']
-    push_enabled = raw_token['pushEnabled']
-
-    if not push_enabled or not token:  # empty token when streaming is disabled
-        return Token(False, None, None, None, None)
-
-    # A token that cannot be decoded is an error (retried by the caller), not streaming disabled
-    try:
-        to_decode = token.strip().split('.')[1]
-        decoded_token = json.loads(base64.b64decode(to_decode + '='*(-len(to_decode) % 4)))
-        channels = json.loads(decoded_token['x-ably-capability'])
-        exp, iat = decoded_token['exp'], decoded_token['iat']
-    except Exception as exc:  # pylint:disable=broad-except
-        raise ValueError('Invalid auth token') from exc
-
-    return Token(push_enabled, token, channels, exp, iat)
+    jwt = raw_token['token']
+    claims = _decode_claims(jwt)
+    streaming = (raw_token.get('config') or {}).get('streaming') or {}
+    capability = claims.get('x-ably-capability')
+    push_enabled = bool(streaming.get('enabled')) and bool(capability)
+    channels = json.loads(capability) if push_enabled else None
+    return Token(push_enabled, jwt, channels, claims.get('exp'), claims.get('iat'), claims.get('x-fme-envId'))

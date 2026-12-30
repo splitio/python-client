@@ -6,6 +6,7 @@ import pytest
 
 from splitio.api import APIException
 from splitio.models.token import Token
+from splitio.auth import TokenSource, TokenSourceAsync
 from splitio.push.sse import SSEEvent
 from splitio.push.parser import parse_incoming_event, EventType, ControlType, ControlMessage, \
     OccupancyMessage, SplitChangeUpdate, SplitKillUpdate, SegmentChangeUpdate
@@ -35,12 +36,13 @@ class PushManagerTests(object):
         sse_constructor_mock.return_value = sse_mock
         timer_mock = mocker.Mock()
         mocker.patch('splitio.push.manager.Timer', new=timer_mock)
+        mocker.patch('splitio.push.manager.time.time', return_value=1000000)  # the token was just issued
         mocker.patch('splitio.push.manager.SplitSSEClient', new=sse_constructor_mock)
         feedback_loop = Queue()
         telemetry_storage = InMemoryTelemetryStorage()
         telemetry_producer = TelemetryStorageProducer(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManager(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManager(TokenSource(api_mock), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
 
         def new_start(*args, **kwargs):  # pylint: disable=unused-argument
             """splitsse.start mock."""
@@ -77,7 +79,7 @@ class PushManagerTests(object):
         telemetry_storage = InMemoryTelemetryStorage()
         telemetry_producer = TelemetryStorageProducer(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManager(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManager(TokenSource(api_mock), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
 
         def new_start(*args, **kwargs):  # pylint: disable=unused-argument
             """splitsse.start mock."""
@@ -94,7 +96,7 @@ class PushManagerTests(object):
     def test_empty_auth_respnse(self, mocker):
         """Test the initial status is ok and reset() works as expected."""
         api_mock = mocker.Mock()
-        api_mock.authenticate.return_value = Token(False, None, None, None, None)
+        api_mock.authenticate.return_value = Token(False, 'abc', {}, 1, 2)
 
         sse_mock = mocker.Mock(spec=SplitSSEClient)
         sse_constructor_mock = mocker.Mock()
@@ -106,7 +108,7 @@ class PushManagerTests(object):
         telemetry_storage = InMemoryTelemetryStorage()
         telemetry_producer = TelemetryStorageProducer(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManager(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManager(TokenSource(api_mock), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager.start()
         assert feedback_loop.get() == Status.PUSH_NONRETRYABLE_ERROR
         assert timer_mock.mock_calls == [mocker.call(0, Any())]
@@ -128,7 +130,7 @@ class PushManagerTests(object):
         telemetry_storage = InMemoryTelemetryStorage()
         telemetry_producer = TelemetryStorageProducer(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManager(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManager(TokenSource(api_mock), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager.start()
         assert feedback_loop.get() == Status.PUSH_NONRETRYABLE_ERROR
         assert timer_mock.mock_calls == [mocker.call(0, Any())]
@@ -151,7 +153,7 @@ class PushManagerTests(object):
         telemetry_storage = InMemoryTelemetryStorage()
         telemetry_producer = TelemetryStorageProducer(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManager(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManager(TokenSource(api_mock), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager.start()
         assert feedback_loop.get() == Status.PUSH_RETRYABLE_ERROR
         assert timer_mock.mock_calls == [mocker.call(0, Any())]
@@ -165,7 +167,7 @@ class PushManagerTests(object):
         telemetry_storage = InMemoryTelemetryStorage()
         telemetry_producer = TelemetryStorageProducer(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        return PushManager(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        return PushManager(TokenSource(api_mock), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
 
     def test_auth_unexpected_exception(self, mocker):
         """Test a non-API error during auth (e.g. non-JSON 200 response) is reported as retryable."""
@@ -378,9 +380,7 @@ class PushManagerAsyncTests(object):
     async def test_connection_success(self, mocker):
         """Test the initial status is ok and reset() works as expected."""
         api_mock = mocker.Mock()
-        async def authenticate():
-            return Token(True, 'abc', {}, 2000000, 1000000)
-        api_mock.authenticate.side_effect = authenticate
+        api_mock.authenticate.return_value = Token(True, 'abc', {}, 2000000, 1000000)
 
         self.token = None
         def timer_mock(token):
@@ -407,8 +407,8 @@ class PushManagerAsyncTests(object):
         telemetry_storage = await InMemoryTelemetryStorageAsync.create()
         telemetry_producer = TelemetryStorageProducerAsync(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManagerAsync(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
-        manager._get_time_period = timer_mock
+        manager = PushManagerAsync(TokenSourceAsync(TokenSource(api_mock)), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager._time_until_refresh = timer_mock
         manager._sse_client = sse_mock
 
         async def deferred_shutdown():
@@ -438,16 +438,14 @@ class PushManagerAsyncTests(object):
     async def test_connection_failure(self, mocker):
         """Test the connection fails to be established."""
         api_mock = mocker.Mock()
-        async def authenticate():
-            return Token(True, 'abc', {}, 2000000, 1000000)
-        api_mock.authenticate.side_effect = authenticate
+        api_mock.authenticate.return_value = Token(True, 'abc', {}, 2000000, 1000000)
 
         sse_mock = mocker.Mock(spec=SplitSSEClientAsync)
         feedback_loop = asyncio.Queue()
         telemetry_storage = await InMemoryTelemetryStorageAsync.create()
         telemetry_producer = TelemetryStorageProducerAsync(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManagerAsync(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManagerAsync(TokenSourceAsync(TokenSource(api_mock)), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager._sse_client = sse_mock
 
         async def coro():
@@ -465,9 +463,7 @@ class PushManagerAsyncTests(object):
     async def test_push_disabled(self, mocker):
         """Test the initial status is ok and reset() works as expected."""
         api_mock = mocker.Mock()
-        async def authenticate():
-            return Token(False, 'abc', {}, 1, 2)
-        api_mock.authenticate.side_effect = authenticate
+        api_mock.authenticate.return_value = Token(False, 'abc', {}, 1, 2)
 
         sse_mock = mocker.Mock(spec=SplitSSEClientAsync)
         feedback_loop = asyncio.Queue()
@@ -476,7 +472,7 @@ class PushManagerAsyncTests(object):
         telemetry_producer = TelemetryStorageProducerAsync(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
 
-        manager = PushManagerAsync(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManagerAsync(TokenSourceAsync(TokenSource(api_mock)), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager._sse_client = sse_mock
 
         manager.start()
@@ -498,7 +494,7 @@ class PushManagerAsyncTests(object):
         telemetry_storage = InMemoryTelemetryStorage()
         telemetry_producer = TelemetryStorageProducer(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManagerAsync(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManagerAsync(TokenSourceAsync(TokenSource(api_mock)), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager._sse_client = sse_mock
         manager.start()
         assert await feedback_loop.get() == Status.PUSH_RETRYABLE_ERROR
@@ -511,7 +507,7 @@ class PushManagerAsyncTests(object):
     async def test_auth_unexpected_exception(self, mocker):
         """Test a non-API error during auth (e.g. non-JSON 200 response) is reported as retryable."""
         api_mock = mocker.Mock()
-        async def authenticate():
+        def authenticate():
             raise ValueError('Expecting value: line 1 column 1 (char 0)')
         api_mock.authenticate.side_effect = authenticate
 
@@ -520,7 +516,7 @@ class PushManagerAsyncTests(object):
         telemetry_storage = await InMemoryTelemetryStorageAsync.create()
         telemetry_producer = TelemetryStorageProducerAsync(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManagerAsync(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManagerAsync(TokenSourceAsync(TokenSource(api_mock)), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager._sse_client = sse_mock
 
         manager.start()
@@ -532,7 +528,7 @@ class PushManagerAsyncTests(object):
     async def test_sse_start_unexpected_exception(self, mocker):
         """Test an error raised by the sse client is reported as retryable."""
         api_mock = mocker.Mock()
-        async def authenticate():
+        def authenticate():
             return Token(True, 'abc', {}, 2000000, 1000000)
         api_mock.authenticate.side_effect = authenticate
 
@@ -542,7 +538,7 @@ class PushManagerAsyncTests(object):
         telemetry_storage = await InMemoryTelemetryStorageAsync.create()
         telemetry_producer = TelemetryStorageProducerAsync(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManagerAsync(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManagerAsync(TokenSourceAsync(TokenSource(api_mock)), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         manager._sse_client = sse_mock
 
         manager.start()
@@ -554,7 +550,7 @@ class PushManagerAsyncTests(object):
         """Test a token refresh is not cancelled by the cleanup of the connection it closes."""
         api_mock = mocker.Mock()
         auth_calls = []
-        async def authenticate():
+        def authenticate():
             auth_calls.append(1)
             return Token(True, 'abc', {}, 2000000, 1000000)
         api_mock.authenticate.side_effect = authenticate
@@ -582,13 +578,13 @@ class PushManagerAsyncTests(object):
         telemetry_storage = await InMemoryTelemetryStorageAsync.create()
         telemetry_producer = TelemetryStorageProducerAsync(telemetry_storage)
         telemetry_runtime_producer = telemetry_producer.get_telemetry_runtime_producer()
-        manager = PushManagerAsync(api_mock, mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
+        manager = PushManagerAsync(TokenSourceAsync(TokenSource(api_mock)), mocker.Mock(), feedback_loop, mocker.Mock(), telemetry_runtime_producer)
         processor = mocker.Mock()
         async def update_workers_status(enabled):
             pass
         processor.update_workers_status = update_workers_status
         manager._processor = processor
-        manager._get_time_period = lambda token: 0.1
+        manager._time_until_refresh = lambda token: 0.1
         manager._sse_client = FakeSSEClient()
 
         manager.start()
@@ -611,7 +607,7 @@ class PushManagerAsyncTests(object):
         manager._processor.update_workers_status = noop
         manager._sse_client = mocker.Mock()
         manager._sse_client.stop = noop
-        manager._get_time_period = lambda token: 0
+        manager._time_until_refresh = lambda token: 0
         return manager
 
     @pytest.mark.asyncio

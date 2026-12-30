@@ -50,7 +50,8 @@ from splitio.api.splits import SplitsAPI, SplitsAPIAsync
 from splitio.api.segments import SegmentsAPI, SegmentsAPIAsync
 from splitio.api.impressions import ImpressionsAPI, ImpressionsAPIAsync
 from splitio.api.events import EventsAPI, EventsAPIAsync
-from splitio.api.auth import AuthAPI, AuthAPIAsync
+from splitio.api.auth import AuthAPI, AuthAPIAsync, server_side_capabilities
+from splitio.auth import TokenSource, TokenSourceAsync
 from splitio.api.telemetry import TelemetryAPI, TelemetryAPIAsync
 from splitio.util.time import get_current_epoch_time_ms
 
@@ -521,6 +522,27 @@ def _wrap_impression_listener_async(listener, metadata):
 
     return None
 
+class _LoopTelemetry(object):
+    """Lets the synchronous auth client (which runs on a worker thread) record into the asyncio telemetry producer."""
+
+    def __init__(self, producer, loop):
+        self._producer = producer
+        self._loop = loop
+
+    def __getattr__(self, name):
+        method = getattr(self._producer, name)
+
+        def record(*args, **kwargs):
+            future = asyncio.run_coroutine_threadsafe(method(*args, **kwargs), self._loop)
+            future.add_done_callback(_log_telemetry_failure)
+        return record
+
+
+def _log_telemetry_failure(future):
+    if not future.cancelled() and future.exception() is not None:
+        _LOGGER.error('could not record telemetry', exc_info=future.exception())
+
+
 def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pylint:disable=too-many-arguments,too-many-locals
                              auth_api_base_url=None, streaming_api_base_url=None, telemetry_api_base_url=None,
                              total_flag_sets=0, invalid_flag_sets=0):
@@ -572,7 +594,7 @@ def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pyl
 
     sdk_metadata = util.get_metadata(cfg)
     apis = {
-        'auth': AuthAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
+        'auth': AuthAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer, server_side_capabilities(False)),
         'splits': SplitsAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
         'segments': SegmentsAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
         'impressions': ImpressionsAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer, cfg['impressionsMode']),
@@ -614,6 +636,7 @@ def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pyl
         clear_filter_sync,
     )
 
+    token_source = TokenSource(apis['auth'])  # the only caller of v3/auth
     tasks = SplitTasks(
         SplitSynchronizationTask(
             synchronizers.split_sync.synchronize_splits,
@@ -640,7 +663,7 @@ def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pyl
     preforked_initialization = cfg.get('preforkedInitialization', False)
 
     sdk_ready_flag = threading.Event() if not preforked_initialization else None
-    manager = Manager(sdk_ready_flag, synchronizer, apis['auth'], cfg['streamingEnabled'],
+    manager = Manager(sdk_ready_flag, synchronizer, token_source, cfg['streamingEnabled'],
                       sdk_metadata, telemetry_runtime_producer, streaming_api_base_url, api_key[-4:], cfg.get('proxyUrl'))
 
     storages['events'].set_queue_full_hook(tasks.events_task.flush)
@@ -711,7 +734,6 @@ async def _build_in_memory_factory_async(api_key, cfg, sdk_url=None, events_url=
 
     sdk_metadata = util.get_metadata(cfg)
     apis = {
-        'auth': AuthAPIAsync(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
         'splits': SplitsAPIAsync(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
         'segments': SegmentsAPIAsync(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
         'impressions': ImpressionsAPIAsync(http_client, api_key, sdk_metadata, telemetry_runtime_producer, cfg['impressionsMode']),
@@ -753,6 +775,14 @@ async def _build_in_memory_factory_async(api_key, cfg, sdk_url=None, events_url=
         clear_filter_sync,
     )
 
+    urls = {'sdk_url': sdk_url, 'events_url': events_url, 'auth_url': auth_api_base_url,
+            'telemetry_url': telemetry_api_base_url}
+    # One token for push: a synchronous source (shareable with other threads),
+    # reached from the event loop through an awaitable view.
+    loop = asyncio.get_running_loop()
+    auth_api = AuthAPI(HttpClient(timeout=cfg.get('connectionTimeout'), proxies=proxies, **urls), api_key,
+                       sdk_metadata, _LoopTelemetry(telemetry_runtime_producer, loop), server_side_capabilities(False))
+    token_source = TokenSource(auth_api)
     tasks = SplitTasks(
         SplitSynchronizationTaskAsync(
             synchronizers.split_sync.synchronize_splits,
@@ -776,7 +806,7 @@ async def _build_in_memory_factory_async(api_key, cfg, sdk_url=None, events_url=
 
     synchronizer = SynchronizerAsync(synchronizers, tasks)
 
-    manager = ManagerAsync(synchronizer, apis['auth'], cfg['streamingEnabled'],
+    manager = ManagerAsync(synchronizer, TokenSourceAsync(token_source, loop), cfg['streamingEnabled'],
                       sdk_metadata, telemetry_runtime_producer, streaming_api_base_url, api_key[-4:], proxy=proxies.get('https'))
 
     storages['events'].set_queue_full_hook(tasks.events_task.flush)

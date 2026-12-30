@@ -1,58 +1,71 @@
-"""Split model tests module."""
+"""Token model tests module."""
+import base64
+import json
+
+import pytest
 
 from splitio.models import token
-from splitio.models.grammar.condition import Condition
+
+
+def _jwt(claims):
+    """Unsigned JWT with the given claims (base64url, no padding), as the auth service issues them."""
+    def enc(obj):
+        return base64.urlsafe_b64encode(json.dumps(obj).encode()).decode().rstrip('=')
+    return '%s.%s.signature' % (enc({'alg': 'HS256', 'typ': 'JWT'}), enc(claims))
+
+
+CHANNELS = {
+    'NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_control': ['subscribe'],
+    'NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_rules': ['subscribe'],
+    'NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_segments': ['subscribe'],
+    'NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_ls': ['subscribe'],
+    'control_pri': ['subscribe', 'channel-metadata:publishers'],
+    'control_sec': ['subscribe', 'channel-metadata:publishers'],
+}
+CLAIMS = {'exp': 1602088127, 'iat': 1602084527, 'x-fme-envId': 'env', 'x-ably-capability': json.dumps(CHANNELS)}
 
 
 class TokenTests(object):
-    """Token model tests."""
-    raw_false = {'pushEnabled': False}
+    """v3 auth response parsing."""
 
-    def test_from_raw_false(self):
-        """Test token model parsing."""
-        parsed = token.from_raw(self.raw_false)
-        assert parsed.push_enabled == False
-        assert parsed.iat == None
-        assert parsed.channels == None
-        assert parsed.exp == None
-        assert parsed.token == None
-
-    raw_empty = {
-        'pushEnabled': True,
-        'token': '',
-    }
-
-    def test_from_raw_empty(self):
-        """Test token model parsing."""
-        parsed = token.from_raw(self.raw_empty)
-        assert parsed.push_enabled == False
-        assert parsed.iat == None
-        assert parsed.channels == None
-        assert parsed.exp == None
-        assert parsed.token == None
-
-    raw_ok = {
-        'pushEnabled': True,
-        'token': 'eyJhbGciOiJIUzI1NiIsImtpZCI6IjVZOU05US45QnJtR0EiLCJ0eXAiOiJKV1QifQ.eyJ4LWFibHktY2FwYWJpbGl0eSI6IntcIk56TTJNREk1TXpjMF9NVGd5TlRnMU1UZ3dOZz09X3NlZ21lbnRzXCI6W1wic3Vic2NyaWJlXCJdLFwiTnpNMk1ESTVNemMwX01UZ3lOVGcxTVRnd05nPT1fc3BsaXRzXCI6W1wic3Vic2NyaWJlXCJdLFwiY29udHJvbF9wcmlcIjpbXCJzdWJzY3JpYmVcIixcImNoYW5uZWwtbWV0YWRhdGE6cHVibGlzaGVyc1wiXSxcImNvbnRyb2xfc2VjXCI6W1wic3Vic2NyaWJlXCIsXCJjaGFubmVsLW1ldGFkYXRhOnB1Ymxpc2hlcnNcIl19IiwieC1hYmx5LWNsaWVudElkIjoiY2xpZW50SWQiLCJleHAiOjE2MDIwODgxMjcsImlhdCI6MTYwMjA4NDUyN30.5_MjWonhs6yoFhw44hNJm3H7_YMjXpSW105DwjjppqE',
-    }
-
-    def test_from_raw(self):
-        """Test token model parsing."""
-        parsed = token.from_raw(self.raw_ok)
+    def test_streaming_enabled(self):
+        jwt = _jwt(CLAIMS)
+        parsed = token.from_raw_v3({'token': jwt, 'config': {'streaming': {'enabled': True, 'delay': 60}}})
         assert isinstance(parsed, token.Token)
-        assert parsed.push_enabled == True
+        assert parsed.push_enabled is True
+        assert parsed.token == jwt
         assert parsed.iat == 1602084527
         assert parsed.exp == 1602088127
-        assert parsed.channels['NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_segments'] == ['subscribe']
-        assert parsed.channels['NzM2MDI5Mzc0_MTgyNTg1MTgwNg==_splits'] == ['subscribe']
-        assert parsed.channels['control_pri'] == ['subscribe', 'channel-metadata:publishers']
-        assert parsed.channels['control_sec'] == ['subscribe', 'channel-metadata:publishers']
+        assert parsed.channels == CHANNELS
 
-    def test_from_raw_invalid_token(self):
-        """Test a token that cannot be decoded raises, so that the caller retries."""
-        for raw_token in ['not-a-valid-jwt', 'not.a-jwt', 'a.%s.c' % 'eyJleHAiOjF9']:  # last: missing claims
-            try:
-                token.from_raw({'pushEnabled': True, 'token': raw_token})
-                assert False, 'ValueError expected for %s' % raw_token
-            except ValueError:
-                pass
+    def test_streaming_disabled_keeps_the_jwt(self):
+        """The JWT is also the large segments credential, so it survives a disabled stream."""
+        jwt = _jwt(CLAIMS)
+        parsed = token.from_raw_v3({'token': jwt, 'config': {'streaming': {'enabled': False, 'delay': 0}}})
+        assert parsed.push_enabled is False
+        assert parsed.channels is None
+        assert parsed.token == jwt
+        assert parsed.exp == 1602088127
+
+    def test_no_streaming_config_means_disabled(self):
+        parsed = token.from_raw_v3({'token': _jwt(CLAIMS)})
+        assert parsed.push_enabled is False
+        assert parsed.channels is None
+
+    def test_enabled_without_channels_means_disabled(self):
+        claims = dict(CLAIMS)
+        del claims['x-ably-capability']
+        parsed = token.from_raw_v3({'token': _jwt(claims), 'config': {'streaming': {'enabled': True}}})
+        assert parsed.push_enabled is False
+        assert parsed.channels is None
+        assert parsed.exp == 1602088127
+
+    @pytest.mark.parametrize('raw', [{}, {'token': ''}, {'token': None}, None, []])
+    def test_missing_token_is_an_error(self, raw):
+        with pytest.raises(ValueError, match='no token'):
+            token.from_raw_v3(raw)
+
+    @pytest.mark.parametrize('jwt', ['no-dots', 'a.!!!notbase64!!!.c', 'a.%s.c' % base64.urlsafe_b64encode(b'not json').decode()])
+    def test_malformed_jwt_is_an_error(self, jwt):
+        with pytest.raises(ValueError, match='malformed JWT'):
+            token.from_raw_v3({'token': jwt, 'config': {'streaming': {'enabled': True}}})
