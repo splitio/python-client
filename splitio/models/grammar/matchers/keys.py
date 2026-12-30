@@ -1,5 +1,6 @@
 """Keys matchers module."""
 from splitio.models.grammar.matchers.base import Matcher
+from splitio.models.impressions import Label
 
 
 class AllKeysMatcher(Matcher):
@@ -84,3 +85,41 @@ class UserDefinedSegmentMatcher(Matcher):
         return 'in segment {segment_name}'.format(
             segment_name=self._segment_name
         )
+
+
+class LargeSegmentUnavailable(Exception):
+    """A large segment matcher can't answer: the evaluation becomes ``control`` with ``label`` (SDK spec sec. 10)."""
+
+    def __init__(self, label):
+        super(LargeSegmentUnavailable, self).__init__(label)
+        self.label = label
+
+
+class LargeSegmentMatcher(Matcher):
+    """Matcher that returns true when the submitted key belongs to a large segment."""
+
+    def _build(self, raw_matcher):
+        self.large_segment_name = raw_matcher['userDefinedLargeSegmentMatcherData']['largeSegmentName']
+
+    def _match(self, key, attributes=None, context=None):
+        from splitio.large_segments.types import Membership
+        matching_data = self._get_matcher_input(key, attributes)
+        if matching_data is None:
+            return False
+        storage = context['ec'].large_segments
+        if storage is None:
+            raise LargeSegmentUnavailable(Label.LS_ENGINE_MISSING)
+        result = storage.contains(self.large_segment_name, str(matching_data))
+        if result is Membership.IN:
+            return True
+        if result is Membership.NOT_IN:
+            return False
+        raise LargeSegmentUnavailable({Membership.ENGINE_MISSING: Label.LS_ENGINE_MISSING,
+                                       Membership.CAPACITY_EXCEEDED: Label.LS_CAPACITY_EXCEEDED}
+                                      .get(result, Label.LS_NOT_READY))
+
+    def __str__(self):
+        return 'in large segment %s' % self.large_segment_name
+
+    def _add_matcher_specific_properties_to_json(self):
+        return {'userDefinedLargeSegmentMatcherData': {'largeSegmentName': self.large_segment_name}}

@@ -5,14 +5,16 @@ from collections import namedtuple
 from splitio.models.impressions import Label
 from splitio.models.grammar.condition import ConditionType
 from splitio.models.grammar.matchers.misc import DependencyMatcher
-from splitio.models.grammar.matchers.keys import UserDefinedSegmentMatcher
+from splitio.models.grammar.matchers.keys import UserDefinedSegmentMatcher, LargeSegmentUnavailable
 from splitio.models.grammar.matchers import RuleBasedSegmentMatcher
 from splitio.models.grammar.matchers.prerequisites import PrerequisitesMatcher
 from splitio.models.rule_based_segments import SegmentType
 from splitio.optional.loaders import asyncio
 
 CONTROL = 'control'
-EvaluationContext = namedtuple('EvaluationContext', ['flags', 'segment_memberships', 'rbs_segments'])
+# ``large_segments`` is the LargeSegmentConsumerStorage (None: no large segments support, e.g. the asyncio factory)
+EvaluationContext = namedtuple('EvaluationContext', ['flags', 'segment_memberships', 'rbs_segments', 'large_segments'],
+                               defaults=(None,))
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,8 +64,12 @@ class Evaluator(object):  # pylint: disable=too-few-public-methods
                 label = Label.KILLED
                 _treatment = feature.default_treatment
             else:
-                label, _treatment = self._check_prerequisites(feature, bucketing, key, attrs, ctx, label, _treatment)
-                label, _treatment = self._get_treatment(feature, bucketing, key, attrs, ctx, label, _treatment)
+                try:
+                    label, _treatment = self._check_prerequisites(feature, bucketing, key, attrs, ctx, label, _treatment)
+                    label, _treatment = self._get_treatment(feature, bucketing, key, attrs, ctx, label, _treatment)
+                except LargeSegmentUnavailable as exc:
+                    # a large segment matcher can't answer: control + its label, fallback treatments apply below
+                    label, _treatment = exc.label, CONTROL
             if _treatment == CONTROL:
                 fallback_treatment = self._fallback_treatment_calculator.resolve(feature_name, label)
                 label = fallback_treatment.label
@@ -133,10 +139,11 @@ class Evaluator(object):  # pylint: disable=too-few-public-methods
 
 class EvaluationDataFactory:
 
-    def __init__(self, split_storage, segment_storage, rbs_segment_storage):
+    def __init__(self, split_storage, segment_storage, rbs_segment_storage, large_segment_storage=None):
         self._flag_storage = split_storage
         self._segment_storage = segment_storage
         self._rbs_segment_storage = rbs_segment_storage
+        self._large_segment_storage = large_segment_storage
 
     def context_for(self, key, feature_names):
         """
@@ -157,21 +164,24 @@ class EvaluationDataFactory:
             fetched_rbs = self._rbs_segment_storage.fetch_many(list(pending_rbs))
             features, rbsegments, splits, rb_segments = update_objects(fetched, fetched_rbs, splits, rb_segments)
             pending, pending_memberships, pending_rbs = get_pending_objects(features, splits, rbsegments, rb_segments, pending_memberships)
-                        
+
         return EvaluationContext(
             splits, 
             { segment: self._segment_storage.segment_contains(segment, key)
                 for segment in pending_memberships
             },
-            rb_segments
+            rb_segments,
+            self._large_segment_storage
         )
         
 class AsyncEvaluationDataFactory:
 
-    def __init__(self, split_storage, segment_storage, rbs_segment_storage):
+    def __init__(self, split_storage, segment_storage, rbs_segment_storage, large_segment_storage=None):
         self._flag_storage = split_storage
         self._segment_storage = segment_storage
         self._rbs_segment_storage = rbs_segment_storage
+        # Large segment lookups are synchronous calls in both flavours (python-sdk-asyncio-engines.md sec. 2)
+        self._large_segment_storage = large_segment_storage
         
     async def context_for(self, key, feature_names):
         """
@@ -202,7 +212,8 @@ class AsyncEvaluationDataFactory:
         return EvaluationContext(
             splits, 
             dict(zip(segment_names, segment_memberships)),
-            rb_segments
+            rb_segments,
+            self._large_segment_storage
         )
 
 def get_dependencies(object):

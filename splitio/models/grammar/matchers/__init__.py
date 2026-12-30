@@ -1,6 +1,6 @@
 """Matchers entrypoint module."""
 from splitio.models import MatcherNotFoundException
-from splitio.models.grammar.matchers.keys import AllKeysMatcher, UserDefinedSegmentMatcher
+from splitio.models.grammar.matchers.keys import AllKeysMatcher, UserDefinedSegmentMatcher, LargeSegmentMatcher
 from splitio.models.grammar.matchers.numeric import BetweenMatcher, EqualToMatcher, \
     GreaterThanOrEqualMatcher, LessThanOrEqualMatcher
 from splitio.models.grammar.matchers.sets import ContainsAllOfSetMatcher, \
@@ -15,6 +15,7 @@ from splitio.models.grammar.matchers.rule_based_segment import RuleBasedSegmentM
 
 MATCHER_TYPE_ALL_KEYS = 'ALL_KEYS'
 MATCHER_TYPE_IN_SEGMENT = 'IN_SEGMENT'
+MATCHER_TYPE_IN_LARGE_SEGMENT = 'IN_LARGE_SEGMENT'
 MATCHER_TYPE_WHITELIST = 'WHITELIST'
 MATCHER_TYPE_EQUAL_TO = 'EQUAL_TO'
 MATCHER_TYPE_GREATER_THAN_OR_EQUAL_TO = 'GREATER_THAN_OR_EQUAL_TO'
@@ -41,6 +42,7 @@ MATCHER_IN_RULE_BASED_SEGMENT = 'IN_RULE_BASED_SEGMENT'
 _MATCHER_BUILDERS = {
     MATCHER_TYPE_ALL_KEYS: AllKeysMatcher,
     MATCHER_TYPE_IN_SEGMENT: UserDefinedSegmentMatcher,
+    MATCHER_TYPE_IN_LARGE_SEGMENT: LargeSegmentMatcher,
     MATCHER_TYPE_WHITELIST: WhitelistMatcher,
     MATCHER_TYPE_EQUAL_TO: EqualToMatcher,
     MATCHER_TYPE_GREATER_THAN_OR_EQUAL_TO: GreaterThanOrEqualMatcher,

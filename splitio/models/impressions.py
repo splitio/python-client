@@ -66,3 +66,8 @@ class Label(object):  # pylint: disable=too-few-public-methods
     # Treatment: Default treatment
     # Label: prerequisites not met
     PREREQUISITES_NOT_MET = "prerequisites not met"
+
+    # Large segment matchers that can't answer. Treatment: control (the whole evaluation short-circuits).
+    LS_ENGINE_MISSING = 'ls_engine_missing'
+    LS_NOT_READY = 'ls_not_ready'
+    LS_CAPACITY_EXCEEDED = 'ls_capacity_exceeded'

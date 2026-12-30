@@ -53,6 +53,8 @@ setup(
     extras_require={
         'test': TESTS_REQUIRES,
         'redis': ['redis>=2.10.5,<7.0.0'],
+        'large_segments_sqlite': ['splitio-ls-sqlite'],
+        'large_segments_lmdb': ['splitio-ls-lmdb'],
         'uwsgi': ['uwsgi>=2.0.0'],
         'cpphash': ['mmh3cffi==0.2.1'],
         'asyncio': ['aiohttp>=3.8.4', 'aiofiles>=23.1.0'],

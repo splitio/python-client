@@ -263,6 +263,18 @@ class SynchronizerInMemoryBase(BaseSynchronizer):
             self._periodic_data_recording_tasks.append(self._split_tasks.unique_keys_task)
         if self._split_tasks.clear_filter_task:
             self._periodic_data_recording_tasks.append(self._split_tasks.clear_filter_task)
+        self._large_segments_listener = None
+
+    def set_large_segments_listener(self, listener):
+        """Register the callable that receives the ``ls[]`` entries of a large segments push notification."""
+        self._large_segments_listener = listener
+
+    def handle_large_segment_update(self, event):
+        """Pass a large segments notification on. The listener only queues work, so this never blocks the SSE thread."""
+        if self._large_segments_listener is None:
+            _LOGGER.debug('large segments notification ignored: large segments are not active')
+            return
+        self._large_segments_listener(event.entries)
 
     @property
     def split_sync(self):

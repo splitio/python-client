@@ -1,4 +1,5 @@
 """Splits synchronization logic."""
+import inspect
 import logging
 import re
 import itertools
@@ -53,6 +54,23 @@ class SplitSynchronizerBase(object):
         self._backoff = Backoff(
                                 _ON_DEMAND_FETCH_BACKOFF_BASE,
                                 _ON_DEMAND_FETCH_BACKOFF_MAX_WAIT)
+        self._listeners = []
+
+    def add_listener(self, listener):
+        """
+        Register a no-argument callable run after every successful flag sync (e.g. to trigger large segment syncs).
+
+        Listeners run on the sync thread and must not block; an exception in one is logged and doesn't affect the
+        sync or the other listeners.
+        """
+        self._listeners.append(listener)
+
+    def _notify_synced(self):
+        for listener in self._listeners:
+            try:
+                listener()
+            except Exception:  # pylint: disable=broad-except
+                _LOGGER.exception('flag sync listener failed')
 
     @property
     def feature_flag_storage(self):
@@ -213,6 +231,7 @@ class SplitSynchronizer(SplitSynchronizerBase):
         attempts = _ON_DEMAND_FETCH_BACKOFF_MAX_RETRIES - remaining_attempts
         if successful_sync:  # succedeed sync
             _LOGGER.debug('Refresh completed in %d attempts.', attempts)
+            self._notify_synced()
             return final_segment_list
 
         with_cdn_bypass = FetchOptions(True, change_number, rbs_change_number, sets=self._get_config_sets())  # Set flag for bypassing CDN
@@ -222,6 +241,7 @@ class SplitSynchronizer(SplitSynchronizerBase):
         if without_cdn_successful_sync:
             _LOGGER.debug('Refresh completed bypassing the CDN in %d attempts.',
                           without_cdn_attempts)
+            self._notify_synced()
             return final_segment_list
         else:
             _LOGGER.debug('No changes fetched after %d attempts with CDN bypassed.',
@@ -257,6 +277,16 @@ class SplitSynchronizerAsync(SplitSynchronizerBase):
         :type rule_based_segment_storage: splitio.storage.InMemoryRuleBasedStorage
         """
         SplitSynchronizerBase.__init__(self, feature_flag_api, feature_flag_storage, rule_based_segment_storage)
+
+    async def _notify_synced(self):
+        """Run the listeners; a coroutine listener is awaited, so it can read the asyncio storages."""
+        for listener in self._listeners:
+            try:
+                result = listener()
+                if inspect.isawaitable(result):
+                    await result
+            except Exception:  # pylint: disable=broad-except
+                _LOGGER.exception('flag sync listener failed')
 
     async def _fetch_until(self, fetch_options, till=None, rbs_till=None):
         """
@@ -360,6 +390,7 @@ class SplitSynchronizerAsync(SplitSynchronizerBase):
         attempts = _ON_DEMAND_FETCH_BACKOFF_MAX_RETRIES - remaining_attempts
         if successful_sync:  # succedeed sync
             _LOGGER.debug('Refresh completed in %d attempts.', attempts)
+            await self._notify_synced()
             return final_segment_list
 
         with_cdn_bypass = FetchOptions(True, change_number, rbs_change_number, sets=self._get_config_sets())  # Set flag for bypassing CDN
@@ -369,6 +400,7 @@ class SplitSynchronizerAsync(SplitSynchronizerBase):
         if without_cdn_successful_sync:
             _LOGGER.debug('Refresh completed bypassing the CDN in %d attempts.',
                           without_cdn_attempts)
+            await self._notify_synced()
             return final_segment_list
 
         else:

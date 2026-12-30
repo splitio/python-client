@@ -1,6 +1,7 @@
 """A module for Split.io Factories."""
 import logging
 import threading
+import time
 from collections import Counter
 from enum import Enum
 from urllib.parse import urlparse
@@ -111,6 +112,16 @@ class TimeoutException(Exception):
     pass
 
 
+class LargeSegmentsTimeoutException(TimeoutException):
+    """A ``block_until_ready`` timeout where the flags were ready in time but the large segments were not.
+
+    A subclass of ``TimeoutException``, so existing handlers still catch it; catch it first to carry on with flags
+    only (the segments keep loading in the background and evaluations answer ``ls_not_ready`` until they are).
+    """
+
+    pass
+
+
 class SplitFactoryBase(object):  # pylint: disable=too-many-instance-attributes
     """Split Factory/Container class."""
 
@@ -118,6 +129,16 @@ class SplitFactoryBase(object):  # pylint: disable=too-many-instance-attributes
         self._sdk_key = sdk_key
         self._storages = storages
         self._status = None
+
+    def _large_segment_consumer(self):
+        """Evaluation-side large segments storage (None when large segments aren't wired, e.g. asyncio)."""
+        manager = self._storages.get('large_segments_manager')
+        return manager.consumer if manager is not None else None
+
+    def _stop_large_segments(self):
+        manager = self._storages.get('large_segments_manager')
+        if manager is not None:
+            manager.stop()
 
     def _get_storage(self, name):
         """
@@ -272,21 +293,34 @@ class SplitFactory(SplitFactoryBase):  # pylint: disable=too-many-instance-attri
         """
         return SplitManager(self)
 
-    def block_until_ready(self, timeout=None):
+    def block_until_ready(self, timeout=None, wait_for_large_segments=True):
         """
         Blocks until the sdk is ready or the timeout specified by the user expires.
 
         When ready, the factory's status is updated accordingly.
 
-        :param timeout: Number of seconds to wait (fractions allowed)
+        :param timeout: Number of seconds to wait (fractions allowed). One budget covers flags and large segments.
         :type timeout: int
+        :param wait_for_large_segments: Also wait until every large segment the flags reference is loaded. A no-op
+            when large segments are not configured. On a timeout after the flags were ready,
+            ``LargeSegmentsTimeoutException`` is raised.
+        :type wait_for_large_segments: bool
         """
+        started = time.monotonic()
         if self._sdk_internal_ready_flag is not None:
             ready = self._sdk_ready_flag.wait(timeout)
 
             if not ready:
                 self._telemetry_init_producer.record_bur_time_out()
                 raise TimeoutException('SDK Initialization: time of %d exceeded' % timeout)
+
+        manager = self._storages.get('large_segments_manager') if wait_for_large_segments else None
+        if manager is not None:
+            remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+            if not manager.wait_ready(remaining):
+                self._telemetry_init_producer.record_bur_time_out()
+                raise LargeSegmentsTimeoutException(
+                    'SDK Initialization: flags are ready but large segments are not, time of %d exceeded' % timeout)
 
     def destroy(self, destroyed_event=None):
         """
@@ -319,6 +353,7 @@ class SplitFactory(SplitFactoryBase):  # pylint: disable=too-many-instance-attri
             elif destroyed_event is not None:
                 destroyed_event.set()
         finally:
+            self._stop_large_segments()
             self._update_instantiated_factories()
 
     def resume(self):
@@ -334,6 +369,9 @@ class SplitFactory(SplitFactoryBase):  # pylint: disable=too-many-instance-attri
         self._sync_manager._ready_flag = sdk_ready_flag
         self._get_storage('impressions').clear()
         self._get_storage('events').clear()
+        large_segments = self._storages.get('large_segments_manager')
+        if large_segments is not None:
+            large_segments.start()
         initialization_thread = threading.Thread(
             target=self._sync_manager.start,
             name="SDKInitializer",
@@ -430,15 +468,20 @@ class SplitFactoryAsync(SplitFactoryBase):  # pylint: disable=too-many-instance-
         """
         return SplitManagerAsync(self)
 
-    async def block_until_ready(self, timeout=None):
+    async def block_until_ready(self, timeout=None, wait_for_large_segments=True):
         """
         Blocks until the sdk is ready or the timeout specified by the user expires.
 
         When ready, the factory's status is updated accordingly.
 
-        :param timeout: Number of seconds to wait (fractions allowed)
+        :param timeout: Number of seconds to wait (fractions allowed). One budget covers flags and large segments.
         :type timeout: int
+        :param wait_for_large_segments: Also wait until every large segment the flags reference is loaded. A no-op
+            when large segments are not configured. On a timeout after the flags were ready,
+            ``LargeSegmentsTimeoutException`` is raised.
+        :type wait_for_large_segments: bool
         """
+        started = time.monotonic()
         try:
             await asyncio.wait_for(asyncio.shield(self._sdk_ready_flag.wait()), timeout)
         except asyncio.TimeoutError as e:
@@ -446,6 +489,21 @@ class SplitFactoryAsync(SplitFactoryBase):  # pylint: disable=too-many-instance-
             _LOGGER.debug(str(e))
             await self._telemetry_init_producer.record_bur_time_out()
             raise TimeoutException('SDK Initialization: time of %d exceeded' % timeout)
+
+        manager = self._storages.get('large_segments_manager') if wait_for_large_segments else None
+        if manager is not None:
+            remaining = None if timeout is None else max(0.0, timeout - (time.monotonic() - started))
+
+            async def _until_large_segments_ready():
+                while not manager.is_ready():   # cheap and non-blocking: safe on the event loop, and cancellable
+                    await asyncio.sleep(0.05)
+
+            try:
+                await asyncio.wait_for(_until_large_segments_ready(), remaining)
+            except asyncio.TimeoutError:
+                await self._telemetry_init_producer.record_bur_time_out()
+                raise LargeSegmentsTimeoutException(
+                    'SDK Initialization: flags are ready but large segments are not, time of %d exceeded' % timeout)
 
     async def destroy(self, destroyed_event=None):
         """
@@ -483,6 +541,8 @@ class SplitFactoryAsync(SplitFactoryBase):  # pylint: disable=too-many-instance-
             _LOGGER.error('Exception destroying factory.')
             _LOGGER.debug(str(e))
         finally:
+            # stop() joins the manager's thread: keep that wait off the event loop
+            await asyncio.get_running_loop().run_in_executor(None, self._stop_large_segments)
             self._update_instantiated_factories()
 
     def client(self):
@@ -522,6 +582,24 @@ def _wrap_impression_listener_async(listener, metadata):
 
     return None
 
+def _auth_capabilities(cfg):
+    """``v3/auth`` capabilities: ``large-segments`` (the ``_ls`` channel) when the ``largeSegments`` block is supplied."""
+    from splitio.large_segments.config import LargeSegmentsConfig
+    return server_side_capabilities(LargeSegmentsConfig(cfg.get('largeSegments')).enabled)
+
+
+def _build_large_segments(cfg, http_client, api_key, storages, synchronizers, sdk_metadata, token_source):
+    """Create the large segments manager and make flag syncs notify it (SDK spec sec. 7.1 triggers)."""
+    from splitio.large_segments.manager import LargeSegmentManager
+    manager = LargeSegmentManager(cfg.get('largeSegments'), http_client, api_key, storages['splits'],
+                                  storages['rule_based_segments'], proxies=getattr(http_client, '_proxies', None),
+                                  sdk_metadata=sdk_metadata, token_source=token_source,
+                                  deferred_open=bool(cfg.get('preforkedInitialization', False)))
+    if manager.active:
+        synchronizers.split_sync.add_listener(manager.on_flags_synced)
+    return manager
+
+
 class _LoopTelemetry(object):
     """Lets the synchronous auth client (which runs on a worker thread) record into the asyncio telemetry producer."""
 
@@ -541,6 +619,32 @@ class _LoopTelemetry(object):
 def _log_telemetry_failure(future):
     if not future.cancelled() and future.exception() is not None:
         _LOGGER.error('could not record telemetry', exc_info=future.exception())
+
+
+def _build_large_segments_async(cfg, api_key, storages, synchronizers, sdk_metadata, urls, proxies, token_source):
+    """Large segments for the asyncio factory: the same threaded manager (SDK spec sec. 7), kept off the event loop.
+
+    The manager runs on its own thread with a synchronous HTTP client (the fetcher streams with ``requests``), so a
+    second, synchronous client is built here. It reads flags through a snapshot the event loop refreshes after each
+    flag sync, because the asyncio flag storages must not be touched from another thread.
+    """
+    from splitio.large_segments.config import LargeSegmentsConfig
+    from splitio.large_segments.manager import CachedReferences, LargeSegmentManager
+    if not LargeSegmentsConfig(cfg.get('largeSegments')).enabled:
+        return LargeSegmentManager(cfg.get('largeSegments'), None, api_key, None)  # logs, stays inactive
+    http_client = HttpClient(timeout=cfg.get('connectionTimeout'), proxies=proxies, **urls)
+    references = CachedReferences()
+    manager = LargeSegmentManager(cfg.get('largeSegments'), http_client, api_key, storages['splits'],
+                                  storages['rule_based_segments'], proxies=proxies,
+                                  sdk_metadata=sdk_metadata, referenced_provider=references,
+                                  token_source=token_source)
+    if manager.active:
+        async def on_flags_synced():
+            await references.refresh(storages['splits'], storages['rule_based_segments'])
+            manager.on_flags_synced()
+
+        synchronizers.split_sync.add_listener(on_flags_synced)
+    return manager
 
 
 def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pylint:disable=too-many-arguments,too-many-locals
@@ -594,7 +698,7 @@ def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pyl
 
     sdk_metadata = util.get_metadata(cfg)
     apis = {
-        'auth': AuthAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer, server_side_capabilities(False)),
+        'auth': AuthAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer, _auth_capabilities(cfg)),
         'splits': SplitsAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
         'segments': SegmentsAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer),
         'impressions': ImpressionsAPI(http_client, api_key, sdk_metadata, telemetry_runtime_producer, cfg['impressionsMode']),
@@ -636,7 +740,11 @@ def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pyl
         clear_filter_sync,
     )
 
-    token_source = TokenSource(apis['auth'])  # the only caller of v3/auth
+    token_source = TokenSource(apis['auth'])  # the only caller of v3/auth: push and large segments share it
+    large_segments = _build_large_segments(cfg, http_client, api_key, storages, synchronizers, sdk_metadata,
+                                           token_source)
+    storages['large_segments_manager'] = large_segments
+
     tasks = SplitTasks(
         SplitSynchronizationTask(
             synchronizers.split_sync.synchronize_splits,
@@ -659,6 +767,8 @@ def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pyl
     )
 
     synchronizer = Synchronizer(synchronizers, tasks)
+    if large_segments.active:
+        synchronizer.set_large_segments_listener(large_segments.on_notification)
 
     preforked_initialization = cfg.get('preforkedInitialization', False)
 
@@ -693,6 +803,7 @@ def _build_in_memory_factory(api_key, cfg, sdk_url=None, events_url=None,  # pyl
 
     initialization_thread = threading.Thread(target=manager.start, name="SDKInitializer", daemon=True)
     initialization_thread.start()
+    large_segments.start()
 
     return SplitFactory(api_key, storages, cfg['labelsEnabled'],
                         recorder, internal_events_queue, events_manager, manager, sdk_ready_flag,
@@ -777,12 +888,16 @@ async def _build_in_memory_factory_async(api_key, cfg, sdk_url=None, events_url=
 
     urls = {'sdk_url': sdk_url, 'events_url': events_url, 'auth_url': auth_api_base_url,
             'telemetry_url': telemetry_api_base_url}
-    # One token for push: a synchronous source (shareable with other threads),
+    # One token for push and large segments: a synchronous source (it is shared with the large segments thread),
     # reached from the event loop through an awaitable view.
     loop = asyncio.get_running_loop()
     auth_api = AuthAPI(HttpClient(timeout=cfg.get('connectionTimeout'), proxies=proxies, **urls), api_key,
-                       sdk_metadata, _LoopTelemetry(telemetry_runtime_producer, loop), server_side_capabilities(False))
+                       sdk_metadata, _LoopTelemetry(telemetry_runtime_producer, loop), _auth_capabilities(cfg))
     token_source = TokenSource(auth_api)
+    large_segments = _build_large_segments_async(
+        cfg, api_key, storages, synchronizers, sdk_metadata, urls, proxies, token_source)
+    storages['large_segments_manager'] = large_segments
+
     tasks = SplitTasks(
         SplitSynchronizationTaskAsync(
             synchronizers.split_sync.synchronize_splits,
@@ -805,6 +920,8 @@ async def _build_in_memory_factory_async(api_key, cfg, sdk_url=None, events_url=
     )
 
     synchronizer = SynchronizerAsync(synchronizers, tasks)
+    if large_segments.active:
+        synchronizer.set_large_segments_listener(large_segments.on_notification)
 
     manager = ManagerAsync(synchronizer, TokenSourceAsync(token_source, loop), cfg['streamingEnabled'],
                       sdk_metadata, telemetry_runtime_producer, streaming_api_base_url, api_key[-4:], proxy=proxies.get('https'))
@@ -827,6 +944,7 @@ async def _build_in_memory_factory_async(api_key, cfg, sdk_url=None, events_url=
     internal_events_task.start()
 
     manager_start_task = asyncio.get_running_loop().create_task(manager.start())
+    large_segments.start()
 
     return SplitFactoryAsync(api_key, storages, cfg['labelsEnabled'],
                         recorder, internal_events_queue, events_manager, manager,

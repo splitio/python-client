@@ -73,6 +73,7 @@ DEFAULT_CONFIG = {
     'kerberosPrincipalUser': None,
     'kerberosPrincipalPassword': None,
     'fallbackTreatments': FallbackTreatmentsConfiguration(None),
+    'largeSegments': None,  # SDK spec sec. 5: {engine, memory:{maxKeys}, storagePath, ...}; None = off, any dict = on
     'proxyUrl': None,
 }
 
