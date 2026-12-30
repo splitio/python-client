@@ -41,8 +41,18 @@ class MessageProcessor(MessageProcessorBase):
             UpdateType.SPLIT_UPDATE: self._handle_feature_flag_update,
             UpdateType.SPLIT_KILL: self._handle_feature_flag_kill,
             UpdateType.SEGMENT_UPDATE: self._handle_segment_change,
-            UpdateType.RB_SEGMENT_UPDATE: self._handle_feature_flag_update
+            UpdateType.RB_SEGMENT_UPDATE: self._handle_feature_flag_update,
+            UpdateType.LS_DEFINITION_UPDATE_V2: self._handle_large_segment_update
         }
+
+    def _handle_large_segment_update(self, event):
+        """
+        Hand an incoming large segments notification to the synchronizer (it only queues the work, SDK spec sec. 7.6).
+
+        :param event: Incoming large segments definition event
+        :type event: splitio.push.parser.LargeSegmentUpdate
+        """
+        self._synchronizer.handle_large_segment_update(event)
 
     def _handle_feature_flag_update(self, event):
         """
@@ -126,8 +136,18 @@ class MessageProcessorAsync(MessageProcessorBase):
             UpdateType.SPLIT_UPDATE: self._handle_feature_flag_update,
             UpdateType.SPLIT_KILL: self._handle_feature_flag_kill,
             UpdateType.SEGMENT_UPDATE: self._handle_segment_change,
-            UpdateType.RB_SEGMENT_UPDATE: self._handle_feature_flag_update            
+            UpdateType.RB_SEGMENT_UPDATE: self._handle_feature_flag_update,
+            UpdateType.LS_DEFINITION_UPDATE_V2: self._handle_large_segment_update
         }
+
+    async def _handle_large_segment_update(self, event):
+        """
+        Hand an incoming large segments notification to the synchronizer (it only queues the work, SDK spec sec. 7.6).
+
+        :param event: Incoming large segments definition event
+        :type event: splitio.push.parser.LargeSegmentUpdate
+        """
+        self._synchronizer.handle_large_segment_update(event)
 
     async def _handle_feature_flag_update(self, event):
         """

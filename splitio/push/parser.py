@@ -29,6 +29,7 @@ class UpdateType(Enum):
     SPLIT_KILL = 'SPLIT_KILL'
     SEGMENT_UPDATE = 'SEGMENT_UPDATE'
     RB_SEGMENT_UPDATE = 'RB_SEGMENT_UPDATE'
+    LS_DEFINITION_UPDATE_V2 = 'LS_DEFINITION_UPDATE_V2'
 
 
 class ControlType(Enum):
@@ -503,6 +504,44 @@ class RBSChangeUpdate(BaseUpdate):
         """Return string representation."""
         return "RBSChange - changeNumber=%d" % (self.change_number)
 
+class LargeSegmentUpdate(BaseUpdate):
+    """Large segments definition notification (``_ls`` channel, SDK spec sec. 7.6).
+
+    ``entries`` are the raw ``ls[]`` DTOs, or None when the notification carries none or they are not a list. The
+    large segments manager parses each entry (the DTO is the one of the RFD) and falls back to a sweep when it can't.
+    """
+
+    def __init__(self, channel, timestamp, change_number, entries):
+        """Class constructor."""
+        BaseUpdate.__init__(self, channel, timestamp, change_number)
+        self._entries = entries
+
+    @property
+    def update_type(self):  # pylint:disable=no-self-use
+        """
+        Return the message type.
+
+        :returns: The type of this parsed Update.
+        :rtype: UpdateType
+        """
+        return UpdateType.LS_DEFINITION_UPDATE_V2
+
+    @property
+    def entries(self):
+        """
+        Return the raw ``ls[]`` entries.
+
+        :returns: the entries, or None if the notification has none
+        :rtype: list[dict] | None
+        """
+        return self._entries
+
+    def __str__(self):
+        """Return string representation."""
+        names = [e.get('n') if isinstance(e, dict) else None for e in self._entries or []]
+        return "LargeSegmentUpdate - changeNumber=%s, segments=%s" % (self.change_number, names)
+
+
 class ControlMessage(BaseMessage):
     """Control notification."""
 
@@ -550,6 +589,10 @@ def _parse_update(channel, timestamp, data):
     :rtype: BaseUpdate
     """
     update_type = UpdateType(data['type'])
+    if update_type == UpdateType.LS_DEFINITION_UPDATE_V2:
+        entries = data.get('ls')
+        return LargeSegmentUpdate(channel, timestamp, data.get('cn'), entries if isinstance(entries, list) else None)
+
     change_number = data['changeNumber']
     if update_type == UpdateType.SPLIT_UPDATE and change_number is not None:
         return SplitChangeUpdate(channel, timestamp, change_number, data.get('pcn'), data.get('d'), data.get('c'))
