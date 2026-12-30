@@ -136,6 +136,11 @@ class HttpClientBase(object, metaclass=abc.ABCMeta):
     def is_sdk_endpoint_overridden(self):
         return self._urls['sdk'] != SDK_URL
 
+    @property
+    def sdk_url(self):
+        """The configured SDK URL (default or override, prefix included), the base of ``{{SDK_URL}}`` templates."""
+        return self._urls['sdk']
+
     def _get_headers(self, extra_headers, sdk_key):
         headers = _build_basic_headers(sdk_key)
         if extra_headers is not None:
